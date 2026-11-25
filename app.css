@@ -1281,8 +1281,23 @@ body {
   .mobile-tab-hidden {
     display: none !important;
   }
+  .mobile-tab-hidden.pdf-export-visible {
+    display: flex !important;
+    position: fixed !important;
+    left: -10000px !important;
+    top: 0 !important;
+    width: 794px !important;
+    max-width: none !important;
+    max-height: none !important;
+    pointer-events: none !important;
+    z-index: -1 !important;
+  }
   .mobile-tab-active {
     display: flex !important;
+  }
+  .modal-header {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 }
 

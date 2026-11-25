@@ -24,13 +24,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Stage static site bundle
+        run: |
+          mkdir -p _site/assets/libs
+          cp index.html app.css app.js manifest.json sw.js _site/
+          cp assets/up_police_logo_512.png assets/up_seal.svg assets/up_police_flag.svg _site/assets/
+          cp assets/libs/html2pdf.bundle.min.js _site/assets/libs/
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment

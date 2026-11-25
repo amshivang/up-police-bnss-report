@@ -523,6 +523,214 @@ suite('6. JSON Export & Import Backup Integrity', () => {
   });
 });
 
+// SUITE 7: Real Production Engine (app.js) Behavior & Regressions
+suite('7. Production App Engine (app.js VM Integration)', () => {
+  function loadAppHarness() {
+    const elements = new Map();
+    const storageMap = new Map();
+    const docListeners = {};
+    const makeEl = (id, initialVal = '') => {
+      const classes = new Set();
+      const children = [];
+      const el = {
+        id,
+        value: initialVal,
+        innerText: '',
+        innerHTML: '',
+        style: {},
+        dataset: {},
+        children,
+        classList: {
+          add: (...c) => c.forEach((x) => classes.add(x)),
+          remove: (...c) => c.forEach((x) => classes.delete(x)),
+          contains: (c) => classes.has(c),
+          toggle: (c, force) => (force ? classes.add(c) : classes.delete(c))
+        },
+        appendChild: (ch) => children.push(ch),
+        remove: () => {},
+        replaceChildren: (...ch) => {
+          children.length = 0;
+          children.push(...ch);
+        },
+        removeAttribute: (attr) => { if (attr === 'id') el.id = ''; },
+        querySelector: () => makeEl('nested'),
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+        focus: () => {},
+        cloneNode: () => {
+          const clone = makeEl(id, el.value);
+          clone.innerText = el.innerText;
+          clone._hadChildWithId = true;
+          clone.querySelectorAll = () => [{ removeAttribute: () => { clone._strippedChildIds = true; } }];
+          return clone;
+        }
+      };
+      elements.set(id, el);
+      return el;
+    };
+
+    ['f-thana', 'f-janpad', 'f-rapat-no', 'f-rapat-date', 'f-rapat-time', 'f-court-officer', 'f-reporting-officer',
+     'f-subject', 'f-inquiry-facts', 'f-legal-prayer', 'f-attachments', 'preview-modal', 'modal-report-container',
+     'printable-report', 'preview-column', 'toast-container', 'reports-table-body', 'reports-empty-state',
+     'dash-filter-thana', 'p-thana-top', 'p-rapat-no', 'p-subject', 'p-inquiry-facts', 'p-legal-prayer',
+     'p-party-1-list', 'p-party-2-list', 'p-party1-names', 'p-party2-names', 'p-reporting-by',
+     'p-sig-officer', 'p-sig-thana', 'p-sig-janpad'].forEach((id) => makeEl(id));
+
+    let printCalls = 0;
+    const context = {
+      console,
+      setTimeout: (fn) => { fn(); return 1; },
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k)
+      },
+      window: {
+        addEventListener: () => {},
+        print: () => { printCalls++; },
+        location: { protocol: 'http:' }
+      },
+      document: {
+        activeElement: null,
+        body: { classList: { add: () => {}, remove: () => {} } },
+        addEventListener: (ev, fn) => { docListeners[ev] = fn; },
+        getElementById: (id) => elements.get(id) || null,
+        createElement: (tag) => makeEl(`dyn-${tag}`),
+        querySelector: () => null
+      },
+      navigator: { clipboard: { writeText: () => Promise.resolve() } },
+      Blob: function () {},
+      URL: { createObjectURL: () => '', revokeObjectURL: () => {} },
+      confirm: () => true,
+      alert: () => {},
+      print: () => { printCalls++; },
+      Date,
+      JSON,
+      Array,
+      Object,
+      String,
+      Promise
+    };
+    context.window.print = () => { printCalls++; };
+    const code = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+    vm.createContext(context);
+    vm.runInContext(code, context, { filename: 'app.js' });
+    return {
+      context,
+      elements,
+      storageMap,
+      setReports: (reports) => {
+        context.__testReports = reports;
+        vm.runInContext('appState.reports = __testReports;', context);
+      },
+      getPrintCalls: () => printCalls
+    };
+  }
+
+  test('app.js escapeHtml safely handles null, undefined, numbers, and XSS chars', () => {
+    const { context } = loadAppHarness();
+    assert.strictEqual(context.escapeHtml(null), '');
+    assert.strictEqual(context.escapeHtml(undefined), '');
+    assert.strictEqual(context.escapeHtml(12345), '12345');
+    assert.strictEqual(context.escapeHtml('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
+  });
+
+  test('All 6 preset pills populate tailored facts and allow switching presets', () => {
+    const { context, elements } = loadAppHarness();
+    const presets = [
+      ['घर की जमीन के बंटवारे को लेकर विवाद', 'बंटवारे'],
+      ['खेत की मेड़ व चकरोड को लेकर विवाद', 'खेत की मेड़'],
+      ['नाली व गंदे पानी के निकास को लेकर विवाद', 'नाली'],
+      ['आम रास्ते पर अतिक्रमण व छज्जा निकालने का विवाद', 'छज्जा'],
+      ['गाली-गलौज व मारपीट की आशंका तथा शांति भंग', 'गाली-गलौज'],
+      ['दुकान खाली कराने व कब्जे को लेकर विवाद', 'दुकान']
+    ];
+    for (const [label, expectedFragment] of presets) {
+      context.applyPresetSubject(label);
+      const val = elements.get('f-inquiry-facts').value;
+      assert(val.includes(expectedFragment), `Expected ${label} facts to contain '${expectedFragment}', got '${val}'`);
+    }
+  });
+
+  test('viewSavedReport previews saved record without clobbering active draft or duplicating DOM IDs', () => {
+    const { context, elements, storageMap, setReports } = loadAppHarness();
+    elements.get('f-thana').value = 'ड्राफ्ट थाना';
+    context.syncLivePreview();
+    const draftBefore = storageMap.get('upp_bnss_active_draft_v1');
+
+    setReports([{
+      id: 'SAVED-1',
+      thana: 'सैदपुर',
+      janpad: 'अमरोहा',
+      rapatNo: '99',
+      rapatDate: '10/10/26',
+      party1: [{ name: 'राम' }],
+      party2: [{ name: 'श्याम' }],
+      subject: 'सेव्ड विवाद'
+    }]);
+
+    context.viewSavedReport('SAVED-1');
+    const modal = elements.get('preview-modal');
+    assert.strictEqual(modal.style.display, 'flex');
+    assert.strictEqual(storageMap.get('upp_bnss_active_draft_v1'), draftBefore);
+    assert.strictEqual(elements.get('p-thana-top').innerText, 'ड्राफ्ट थाना');
+    const clonedNode = elements.get('modal-report-container').children[0];
+    assert.strictEqual(clonedNode.id, '');
+    assert.strictEqual(clonedNode._strippedChildIds, true);
+  });
+
+  test('printSavedReportDirect opens modal print instead of overwriting active generator draft', () => {
+    const { context, elements, setReports, getPrintCalls } = loadAppHarness();
+    elements.get('f-thana').value = 'वर्तमान ड्राफ्ट';
+    context.syncLivePreview();
+    setReports([{
+      id: 'SAVED-2',
+      thana: 'नौगावां सादात',
+      janpad: 'अमरोहा',
+      rapatNo: '55',
+      party1: [{ name: 'अजय' }],
+      party2: [{ name: 'विजय' }]
+    }]);
+    context.printSavedReportDirect('SAVED-2');
+    assert.strictEqual(getPrintCalls(), 1);
+    assert.strictEqual(elements.get('f-thana').value, 'वर्तमान ड्राफ्ट');
+  });
+
+  test('downloadPdfDirect reveals mobile-tab-hidden preview temporarily during html2pdf capture', () => {
+    const { context, elements } = loadAppHarness();
+    const prevCol = elements.get('preview-column');
+    prevCol.classList.add('mobile-tab-hidden');
+    let sawVisibleDuringCapture = false;
+    context.html2pdf = () => ({
+      set: () => ({
+        from: () => ({
+          save: () => {
+            sawVisibleDuringCapture = prevCol.classList.contains('pdf-export-visible');
+            return {
+              then: (onOk) => {
+                onOk();
+                return { catch: () => {} };
+              }
+            };
+          }
+        })
+      })
+    });
+    context.downloadPdfDirect();
+    assert.strictEqual(sawVisibleDuringCapture, true);
+    assert.strictEqual(prevCol.classList.contains('pdf-export-visible'), false);
+  });
+
+  test('validateBackupDataset rejects invalid objects and accepts valid report arrays', () => {
+    const { context } = loadAppHarness();
+    assert.strictEqual(context.validateBackupDataset({ not: 'array' }).valid, false);
+    assert.strictEqual(context.validateBackupDataset([{}]).valid, false);
+    const ok = context.validateBackupDataset([{ thana: 'थाना', rapatNo: '12', party1: [] }]);
+    assert.strictEqual(ok.valid, true);
+    assert.strictEqual(ok.reports.length, 1);
+  });
+});
+
 console.log(`\n================================================================`);
 console.log(`                       TEST SUITE SUMMARY                       `);
 console.log(`================================================================`);

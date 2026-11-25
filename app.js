@@ -52,6 +52,26 @@ document.addEventListener('DOMContentLoaded', () => {
       saveActiveDraft();
     });
   }
+  const factsEl = document.getElementById('f-inquiry-facts');
+  if (factsEl) {
+    factsEl.addEventListener('input', () => {
+      factsEl.dataset.presetAuto = '0';
+    });
+  }
+  const previewModal = document.getElementById('preview-modal');
+  if (previewModal) {
+    previewModal.addEventListener('click', (e) => {
+      if (e.target === previewModal) {
+        closePreviewModal();
+      }
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('preview-modal');
+    if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
+      closePreviewModal();
+    }
+  });
 });
 
 /* ================= STORAGE MANAGEMENT ================= */
@@ -199,25 +219,25 @@ function renderPartyCards(partyNum) {
       </div>
       <div class="form-grid-2">
         <div class="form-group">
-          <label>नाम</label>
-          <input type="text" value="${escapeHtml(person.name || '')}" 
+          <label for="party-${partyNum}-${index}-name">नाम</label>
+          <input id="party-${partyNum}-${index}-name" type="text" value="${escapeHtml(person.name || '')}" 
             oninput="updatePartyMemberField(${partyNum}, ${index}, 'name', this.value)">
         </div>
         <div class="form-group">
-          <label>पिता/पति का नाम</label>
-          <input type="text" value="${escapeHtml(person.parentName || '')}" 
+          <label for="party-${partyNum}-${index}-parent">पिता/पति का नाम</label>
+          <input id="party-${partyNum}-${index}-parent" type="text" value="${escapeHtml(person.parentName || '')}" 
             oninput="updatePartyMemberField(${partyNum}, ${index}, 'parentName', this.value)">
         </div>
       </div>
       <div class="form-grid-2">
         <div class="form-group">
-          <label>उम्र</label>
-          <input type="text" value="${escapeHtml(person.age || '')}" 
+          <label for="party-${partyNum}-${index}-age">उम्र</label>
+          <input id="party-${partyNum}-${index}-age" type="text" value="${escapeHtml(person.age || '')}" 
             oninput="updatePartyMemberField(${partyNum}, ${index}, 'age', this.value)">
         </div>
         <div class="form-group">
-          <label>पूरा पता</label>
-          <input type="text" value="${escapeHtml(person.address || '')}" 
+          <label for="party-${partyNum}-${index}-address">पूरा पता</label>
+          <input id="party-${partyNum}-${index}-address" type="text" value="${escapeHtml(person.address || '')}" 
             oninput="updatePartyMemberField(${partyNum}, ${index}, 'address', this.value)">
         </div>
       </div>
@@ -251,7 +271,8 @@ function updatePartyMemberField(partyNum, index, field, value) {
 }
 
 /* ================= LIVE PREVIEW SYNCHRONIZATION ================= */
-function syncLivePreview() {
+function syncLivePreview(options = {}) {
+  const persistDraft = !(options && options.persistDraft === false);
   // Read scalar values from form
   const r = appState.currentReport;
   r.thana = document.getElementById('f-thana')?.value || '';
@@ -266,6 +287,14 @@ function syncLivePreview() {
   r.legalPrayer = document.getElementById('f-legal-prayer')?.value || '';
   r.attachments = document.getElementById('f-attachments')?.value || '';
 
+  renderReportToSheet(r);
+  if (persistDraft) {
+    saveActiveDraft();
+  }
+}
+
+function renderReportToSheet(r) {
+  if (!r) return;
   // Update Header & Office in Preview
   setElemText('p-thana-top', r.thana || '________');
   setElemText('p-janpad-top', r.janpad || '________');
@@ -366,7 +395,6 @@ function syncLivePreview() {
   setElemText('p-sig-officer', r.reportingOfficer || '________________');
   setElemText('p-sig-thana', r.thana || '________');
   setElemText('p-sig-janpad', r.janpad || '________');
-  saveActiveDraft();
 }
 
 function setElemText(id, text) {
@@ -375,7 +403,8 @@ function setElemText(id, text) {
 }
 
 function escapeHtml(str) {
-  return (str || '').replace(/[&<>"']/g, m => ({
+  const safe = str === null || str === undefined ? '' : String(str);
+  return safe.replace(/[&<>"']/g, m => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
@@ -406,26 +435,57 @@ function setInputValue(id, val) {
 }
 
 /* ================= QUICK PRESET PILLS ================= */
+const PRESET_FACTS_BY_TOPIC = [
+  {
+    keywords: ['खेत', 'मेड़', 'चकरोड'],
+    text: 'जांच पर पाया गया कि दोनों पक्षों के मध्य खेत की मेड़ व जमीन की पैमाइश को लेकर पुरानी रंजिश चल रही है। दोनों पक्ष कभी भी लाठी-डंडे लेकर आमादा फौजदारी होकर शांति व्यवस्था भंग कर सकते हैं।'
+  },
+  {
+    keywords: ['जमीन', 'बंटवारे'],
+    text: 'जांच पर पाया गया कि दोनों पक्षों के मध्य घर/संपत्ति की जमीन के बंटवारे को लेकर तीव्र विवाद व कसीदगी बनी हुई है। दोनों पक्ष कभी भी आमादा फौजदारी होकर शांति व्यवस्था भंग कर सकते हैं।'
+  },
+  {
+    keywords: ['नाली', 'पानी'],
+    text: 'जांच पर पाया गया कि घरों के गंदे पानी के निकास एवं सार्वजनिक नाली को लेकर दोनों पक्षों में गाली-गलौज व तनाव बना हुआ है। कभी भी विवाद गंभीर रूप ले सकता है।'
+  },
+  {
+    keywords: ['रास्ते', 'रास्ता', 'अतिक्रमण', 'छज्जा'],
+    text: 'जांच पर पाया गया कि आम रास्ते पर निर्माण सामग्री व छज्जा निकालने को लेकर दोनों पक्षों में भारी कसीदगी है और शांति व्यवस्था भंग होने की प्रबल संभावना है।'
+  },
+  {
+    keywords: ['गाली-गलौज', 'मारपीट', 'धमकी', 'शांति भंग'],
+    text: 'जांच पर पाया गया कि दोनों पक्ष एक-दूसरे को गाली-गलौज व मारपीट की धमकी दे रहे हैं तथा सार्वजनिक स्थान पर शांति भंग करने पर आमादा हैं।'
+  },
+  {
+    keywords: ['दुकान', 'कब्जे'],
+    text: 'जांच पर पाया गया कि दुकान खाली कराने व कब्जेदारी को लेकर दोनों पक्षों में विवाद एवं तनाव व्याप्त है, जिससे लोक शांति भंग होने की प्रबल आशंका है।'
+  }
+];
+
 function applyPresetSubject(subjectText) {
+  const safeSubject = typeof subjectText === 'string' ? subjectText : '';
   const subjInput = document.getElementById('f-subject');
   if (subjInput) {
-    subjInput.value = subjectText;
-    appState.currentReport.subject = subjectText;
+    subjInput.value = safeSubject;
+    appState.currentReport.subject = safeSubject;
   }
 
-  // Pre-fill smart narrative facts if field is standard
   const factsInput = document.getElementById('f-inquiry-facts');
-  if (factsInput && (!factsInput.value || factsInput.value.includes('कसीदगी बनी हुई है'))) {
-    if (subjectText.includes('जमीनी')) {
-      factsInput.value = 'जांच पर पाया गया कि दोनों पक्षों के मध्य खेत की मेड़ व जमीन की पैमाइश को लेकर पुरानी रंजिश चल रही है। दोनों पक्ष कभी भी लाठी-डंडे लेकर आमादा फौजदारी होकर शांति व्यवस्था भंग कर सकते हैं।';
-    } else if (subjectText.includes('नाली')) {
-      factsInput.value = 'जांच पर पाया गया कि घरों के गंदे पानी के निकास एवं सार्वजनिक नाली को लेकर दोनों पक्षों में गाली-गलौज व तनाव बना हुआ है। कभी भी विवाद गंभीर रूप ले सकता है।';
-    } else if (subjectText.includes('रास्ता')) {
-      factsInput.value = 'जांच पर पाया गया कि आम रास्ते पर निर्माण सामग्री व छज्जा निकालने को लेकर दोनों पक्षों में भारी कसीदगी है और शांति व्यवस्था भंग होने की प्रबल संभावना है।';
-    } else if (subjectText.includes('धमकी')) {
-      factsInput.value = 'जांच पर पाया गया कि दोनों पक्ष एक-दूसरे को जान से मारने की धमकी दे रहे हैं तथा सार्वजनिक स्थान पर शांति भंग करने पर आमादा हैं।';
-    } else {
-      factsInput.value = 'दोनों पक्षों में कसीदगी बनी हुई है। दोनों पक्ष कभी भी लड़-झगड़कर शांति व्यवस्था भंग कर सकते हैं।';
+  if (factsInput) {
+    const trimmed = factsInput.value.trim();
+    const isAutoPreset = !trimmed
+      || factsInput.dataset.presetAuto === '1'
+      || PRESET_FACTS_BY_TOPIC.some(item => item.text === trimmed)
+      || trimmed.includes('कसीदगी बनी हुई है');
+    if (isAutoPreset) {
+      const matched = PRESET_FACTS_BY_TOPIC.find(item =>
+        item.keywords.some(kw => safeSubject.includes(kw))
+      );
+      factsInput.value = matched
+        ? matched.text
+        : 'दोनों पक्षों में कसीदगी बनी हुई है। दोनों पक्ष कभी भी लड़-झगड़कर शांति व्यवस्था भंग कर सकते हैं।';
+      factsInput.dataset.presetAuto = '1';
+      appState.currentReport.inquiryFacts = factsInput.value;
     }
   }
 
@@ -740,31 +800,51 @@ function deleteSavedReport(id) {
   }
 }
 
+let lastModalTrigger = null;
+let activeModalReport = null;
+
+function renderSavedReportToModal(item) {
+  const printElem = document.getElementById('printable-report');
+  const modalContainer = document.getElementById('modal-report-container');
+  const modal = document.getElementById('preview-modal');
+  if (!item || !printElem || !modalContainer || !modal) return;
+
+  activeModalReport = item;
+  renderReportToSheet(item);
+  const clone = printElem.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  if (typeof modalContainer.replaceChildren === 'function') {
+    modalContainer.replaceChildren(clone);
+  } else {
+    modalContainer.innerHTML = '';
+    modalContainer.appendChild(clone);
+  }
+  renderReportToSheet(appState.currentReport);
+
+  lastModalTrigger = document.activeElement;
+  modal.style.display = 'flex';
+  const closeBtn = modal.querySelector('.btn-close');
+  if (closeBtn && typeof closeBtn.focus === 'function') {
+    closeBtn.focus();
+  }
+}
+
 function viewSavedReport(id) {
   const item = appState.reports.find(r => r.id === id);
   if (!item) return;
-
-  // Temporarily set preview
-  const savedCurrent = JSON.parse(JSON.stringify(appState.currentReport));
-  appState.currentReport = JSON.parse(JSON.stringify(item));
-  syncLivePreview();
-
-  const printElem = document.getElementById('printable-report');
-  const modalContainer = document.getElementById('modal-report-container');
-  if (printElem && modalContainer) {
-    modalContainer.innerHTML = printElem.outerHTML;
-  }
-
-  // Restore current report in memory
-  appState.currentReport = savedCurrent;
-  syncLivePreview();
-
-  document.getElementById('preview-modal').style.display = 'flex';
+  renderSavedReportToModal(item);
 }
 
 function closePreviewModal() {
-  document.getElementById('preview-modal').style.display = 'none';
+  const modal = document.getElementById('preview-modal');
+  if (modal) modal.style.display = 'none';
   document.body.classList.remove('printing-modal');
+  activeModalReport = null;
+  if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+    lastModalTrigger.focus();
+  }
+  lastModalTrigger = null;
 }
 
 function printModalReport() {
@@ -775,16 +855,24 @@ function printModalReport() {
   }, 500);
 }
 
+function downloadModalPdf() {
+  const modalSheet = document.querySelector('#modal-report-container .a4-document-sheet');
+  if (!modalSheet) return;
+  downloadPdfDirect(modalSheet, activeModalReport);
+}
+
 // Clean up printing class after print dialog closes
 window.addEventListener('afterprint', () => {
   document.body.classList.remove('printing-modal');
 });
 
 function printSavedReportDirect(id) {
-  editSavedReport(id);
+  const item = appState.reports.find(r => r.id === id);
+  if (!item) return;
+  renderSavedReportToModal(item);
   setTimeout(() => {
-    printReportDocument();
-  }, 200);
+    printModalReport();
+  }, 150);
 }
 
 /* ================= AUTO-SAVE HELPER ================= */
@@ -827,15 +915,29 @@ function printReportDocument() {
   window.print();
 }
 
-function downloadPdfDirect() {
-  autoSaveCurrentReportSilently();
-  syncLivePreview();
-  const element = document.getElementById('printable-report');
+function downloadPdfDirect(targetElement = null, reportMeta = null) {
+  const isCustomTarget = Boolean(targetElement);
+  if (!isCustomTarget) {
+    autoSaveCurrentReportSilently();
+    syncLivePreview();
+  }
+  const element = targetElement || document.getElementById('printable-report');
   if (!element) return;
-  const r = appState.currentReport;
+  const r = reportMeta || appState.currentReport;
   const safeThana = (r.thana || 'चलानी').replace(/[\s/\\?%*:|"<>]/g, '_');
   const safeRapat = (r.rapatNo || 'रिपोर्ट').replace(/[\s/\\?%*:|"<>]/g, '_');
   const fileName = `चलानी_रिपोर्ट_रपट_${safeRapat}_थाना_${safeThana}.pdf`;
+
+  const prevCol = document.getElementById('preview-column');
+  const needsReveal = !isCustomTarget && prevCol && prevCol.classList.contains('mobile-tab-hidden');
+  if (needsReveal) {
+    prevCol.classList.add('pdf-export-visible');
+  }
+  const cleanupReveal = () => {
+    if (needsReveal && prevCol) {
+      prevCol.classList.remove('pdf-export-visible');
+    }
+  };
 
   if (typeof html2pdf !== 'undefined') {
     showToast('PDF फ़ाइल तैयार हो रही है... ⏳', 'info');
@@ -847,12 +949,15 @@ function downloadPdfDirect() {
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
     };
     html2pdf().set(opt).from(element).save().then(() => {
+      cleanupReveal();
       showToast('PDF सफलतापूर्वक डाउनलोड हुआ! 📥', 'success');
     }).catch(err => {
+      cleanupReveal();
       console.error('html2pdf fallback to print:', err);
       window.print();
     });
   } else {
+    cleanupReveal();
     window.print();
   }
 }
@@ -930,23 +1035,41 @@ function exportReportsBackup() {
   showToast('बैकअप फ़ाइल डाउनलोड हो गई ✅', 'success');
 }
 
+function validateBackupDataset(data) {
+  if (!Array.isArray(data)) {
+    return { valid: false, error: 'Backup must be an array' };
+  }
+  const validReports = data.filter(
+    (item) => item && typeof item === 'object' && !Array.isArray(item)
+      && (typeof item.thana === 'string' || typeof item.rapatNo === 'string' || Array.isArray(item.party1))
+  );
+  if (data.length > 0 && validReports.length === 0) {
+    return { valid: false, error: 'No valid report objects found' };
+  }
+  return { valid: true, reports: validReports };
+}
+
 function importReportsBackup(event) {
-  const file = event.target.files[0];
+  const input = event && event.target;
+  const file = input && input.files && input.files[0];
   if (!file) return;
 
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
       const imported = JSON.parse(e.target.result);
-      if (Array.isArray(imported)) {
-        appState.reports = imported;
+      const validation = validateBackupDataset(imported);
+      if (validation.valid) {
+        appState.reports = validation.reports;
         saveReportsList();
-        showToast(`बैकअप सफलतापूर्वक रीस्टोर हुआ (${imported.length} रिपोर्ट्स) ✅`, 'success');
+        showToast(`बैकअप सफलतापूर्वक रीस्टोर हुआ (${validation.reports.length} रिपोर्ट्स) ✅`, 'success');
       } else {
         showToast('अमान्य बैकअप फ़ाइल प्रारूप ⚠️', 'error');
       }
     } catch (err) {
       showToast('फ़ाइल लोड करने में त्रुटि ⚠️', 'error');
+    } finally {
+      input.value = '';
     }
   };
   reader.readAsText(file);

@@ -443,16 +443,20 @@
   </main>
 
   <!-- ================= REPORT PREVIEW MODAL (DASHBOARD CLICK) ================= -->
-  <div id="preview-modal" class="modal-overlay no-print" style="display: none;">
+  <div id="preview-modal" class="modal-overlay no-print" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title" tabindex="-1" style="display: none;">
     <div class="modal-content">
       <div class="modal-header">
-        <h3>रिपोर्ट पूर्वावलोकन (दस्तावेज़)</h3>
+        <h3 id="preview-modal-title">रिपोर्ट पूर्वावलोकन (दस्तावेज़)</h3>
         <div class="modal-actions">
-          <button class="btn btn-sm btn-primary" onclick="printModalReport()">
+          <button type="button" class="btn btn-sm btn-outline" onclick="downloadModalPdf()" style="background:#ffffff; color:var(--up-navy); border-color:#ffffff;">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span>📥 PDF डाउनलोड</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="printModalReport()">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
             <span>🖨️ प्रिंट / PDF</span>
           </button>
-          <button class="btn-close" onclick="closePreviewModal()">&times;</button>
+          <button type="button" class="btn-close" aria-label="पूर्वावलोकन बंद करें" onclick="closePreviewModal()">&times;</button>
         </div>
       </div>
       <div class="modal-body" id="modal-report-container">
